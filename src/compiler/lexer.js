@@ -51,6 +51,9 @@ export function tokenize(source, diags) {
       continue;
     }
     if (c === '%') {
+      // %X3 after a dot is the long form of bit access, as in status.%X3.
+      const part = /^%X(\d+)/i.exec(source.slice(i));
+      if (part) { i += part[0].length; push('bitref', start, { value: Number(part[1]) }); continue; }
       const m = /^%([IQM])([XBWDL]?)(\d+)(?:\.(\d+))?/i.exec(source.slice(i));
       if (!m) { i++; bad('E-ADDRESS', "a direct address looks like %IX0.0, %QW1 or %MD2", start); continue; }
       i += m[0].length;

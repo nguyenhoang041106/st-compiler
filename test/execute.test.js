@@ -238,3 +238,7 @@ test('RETURN leaves a function, a block and a program', () => expect('a, b : INT
   a := 1;
   IF a = 1 THEN RETURN; END_IF;
   b := 1;`, { a: 1, b: 0 }));
+
+test('a bit of a variable can be written as x.3 or x.%X3', async () => {
+  await expect('w : WORD := 16#0008; a, b : BOOL;', 'a := w.%X3; b := w.3; w.%X0 := TRUE;', { a: true, b: true, w: 9 });
+});

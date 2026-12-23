@@ -11,5 +11,10 @@
     "matiec": "node --test \"test/matiec/*.test.js\"",
     "e2e": "node test/e2e/run.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "wabt": "1.0.39"
+  }
 }

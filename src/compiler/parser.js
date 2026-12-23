@@ -395,7 +395,7 @@ export function parse(tokens, diags) {
       if (t.upper === '.') {
         next();
         const f = peek();
-        if (f.type === 'int') { next(); node = { kind: 'bit', obj: node, bit: Number(f.value), start: node.start, end: f.end }; continue; }
+        if (f.type === 'int' || f.type === 'bitref') { next(); node = { kind: 'bit', obj: node, bit: Number(f.value), start: node.start, end: f.end }; continue; }
         const field = name('a member name');
         node = { kind: 'member', obj: node, field: field.name, fieldStart: field.start, start: node.start, end: field.end };
       } else if (t.upper === '[') {
