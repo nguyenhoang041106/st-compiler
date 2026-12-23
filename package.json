@@ -1,0 +1,15 @@
+{
+  "name": "st-compiler",
+  "version": "0.1.0",
+  "description": "Compiler for a subset of IEC 61131-3 Structured Text to WebAssembly, with a browser editor, debugger and simulated machines",
+  "type": "module",
+  "private": true,
+  "author": "Nguyễn Hoàng",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test \"test/*.test.js\"",
+    "matiec": "node --test \"test/matiec/*.test.js\"",
+    "e2e": "node test/e2e/run.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
