@@ -46,5 +46,5 @@ export function compile(source, options = {}) {
     const d = { severity: 'error', code: 'E-TOO-BIG', message: 'this program is too large or too deeply nested to compile', start: 0, end: 1, line: 1, col: 1 };
     return { ok: false, diagnostics: [...diagnostics, d] };
   }
-  return { ok: true, diagnostics, wasm: code.wasm, wat: code.wat, meta: describe(program, code.pous, program.statements, code.faults) };
+  return { ok: true, diagnostics, wasm: code.wasm, wat: code.wat, meta: { ...describe(program, code.pous, program.statements, code.faults), debug: options.debug ?? true } };
 }
