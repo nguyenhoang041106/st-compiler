@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ST bench: Structured Text to WebAssembly</title>
+  <meta name="description" content="Write IEC 61131-3 Structured Text, compile it to WebAssembly and run it against simulated machines.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23005387'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%2340c57a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="src/ui/styles.css">
+</head>
+<body data-view="code">
+  <header class="bar">
+    <h1>ST bench</h1>
+    <label class="pick"><span>Example</span> <select id="example"></select></label>
+    <div class="controls" role="toolbar" aria-label="Run and step">
+      <button id="run" class="primary" type="button" title="Run or pause (F8, or Ctrl+Enter)">Run</button>
+      <button id="scan" type="button" title="Run one scan">Step scan</button>
+      <button id="into" type="button" title="Next statement, going into calls (F11)">Step into</button>
+      <button id="over" type="button" title="Next statement in this block (F10)">Step over</button>
+      <button id="out" type="button" title="Run until this block returns (Shift+F11)">Step out</button>
+      <button id="reset" type="button" title="Start the machine and the program again">Reset</button>
+      <label class="speed"><span>Speed</span>
+        <select id="speed"><option value="0.25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option></select>
+      </label>
+    </div>
+    <p id="status" role="status"></p>
+  </header>
+
+  <nav class="views" aria-label="Panels">
+    <button type="button" data-view="code" aria-current="true">Code</button>
+    <button type="button" data-view="machine">Machine</button>
+    <button type="button" data-view="data">Watch</button>
+  </nav>
+
+  <main>
+    <section class="panel code-panel" aria-label="Program">
+      <div id="editor" class="editor"></div>
+      <div class="editor-foot">
+        <span id="size"></span>
+        <button id="restore" type="button" class="quiet">Restore example</button>
+      </div>
+      <ul id="problems" class="problems" aria-label="Errors and warnings"></ul>
+    </section>
+
+    <div class="right">
+      <section class="panel machine-panel" aria-label="Machine">
+        <h2 id="title"></h2>
+        <p id="summary"></p>
+        <div id="machine">
+          <svg id="drawing" role="img" aria-label="Drawing of the machine"></svg>
+          <div id="machine-controls" class="machine-controls"></div>
+          <p id="stats" class="stats"></p>
+          <ul id="violations" class="violations" aria-label="Things that went wrong"></ul>
+          <div id="terminals" class="terminals"></div>
+        </div>
+      </section>
+
+      <section class="panel data-panel" aria-label="Variables and output">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-watch" aria-controls="watch" aria-selected="true">Watch</button>
+          <button type="button" role="tab" id="tab-wat" aria-controls="wat" aria-selected="false">WebAssembly</button>
+          <button type="button" role="tab" id="tab-help" aria-controls="help" aria-selected="false">Language</button>
+        </div>
+        <div id="watch" class="watch" role="tabpanel" aria-labelledby="tab-watch"></div>
+        <div id="wat" role="tabpanel" aria-labelledby="tab-wat" hidden>
+          <button id="download" type="button">Download .wasm</button>
+          <pre></pre>
+        </div>
+        <div id="help" role="tabpanel" aria-labelledby="tab-help" hidden></div>
+      </section>
+    </div>
+  </main>
+  <noscript>This page needs JavaScript.</noscript>
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
