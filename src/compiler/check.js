@@ -1164,7 +1164,7 @@ export function check(units, libUnits, diags, sourceLength) {
       }
     }
     if (tempStart !== null) tempEnd = alloc(0, 8);
-    programs.push({ name: p.name, lib: false, symbols, unit: p.unit, temps: tempStart === null ? null : { address: tempStart, size: tempEnd - tempStart } });
+    programs.push({ name: p.name, lib: false, symbols, unit: p.unit, temps: tempStart === null ? null : { address: tempStart, size: tempEnd - tempStart, symbols: temps } });
   }
 
   // Bodies.
