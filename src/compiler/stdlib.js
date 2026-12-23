@@ -1,0 +1,120 @@
+// The standard function blocks, written in ST and compiled with every program.
+// VAR sections are internal: programs may use only the inputs and outputs.
+
+export const STDLIB = `
+FUNCTION_BLOCK R_TRIG
+VAR_INPUT CLK : BOOL; END_VAR
+VAR_OUTPUT Q : BOOL; END_VAR
+VAR M : BOOL; END_VAR
+Q := CLK AND NOT M;
+M := CLK;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK F_TRIG
+VAR_INPUT CLK : BOOL; END_VAR
+VAR_OUTPUT Q : BOOL; END_VAR
+VAR M : BOOL; END_VAR
+Q := NOT CLK AND M;
+M := CLK;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK SR
+VAR_INPUT S1, R : BOOL; END_VAR
+VAR_OUTPUT Q1 : BOOL; END_VAR
+Q1 := S1 OR (NOT R AND Q1);
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK RS
+VAR_INPUT S, R1 : BOOL; END_VAR
+VAR_OUTPUT Q1 : BOOL; END_VAR
+Q1 := NOT R1 AND (S OR Q1);
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK TON
+VAR_INPUT IN : BOOL; PT : TIME; END_VAR
+VAR_OUTPUT Q : BOOL; ET : TIME; END_VAR
+VAR running : BOOL; start : TIME; END_VAR
+IF NOT IN THEN
+  running := FALSE; Q := FALSE; ET := T#0s;
+ELSE
+  IF NOT running THEN running := TRUE; start := TIME(); END_IF;
+  IF NOT Q THEN
+    IF TIME() - start >= PT THEN Q := TRUE; ET := PT;
+    ELSE ET := TIME() - start;
+    END_IF;
+  END_IF;
+END_IF;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK TOF
+VAR_INPUT IN : BOOL; PT : TIME; END_VAR
+VAR_OUTPUT Q : BOOL; ET : TIME; END_VAR
+VAR timing : BOOL; start : TIME; END_VAR
+IF IN THEN
+  timing := FALSE; Q := TRUE; ET := T#0s;
+ELSIF Q THEN
+  IF NOT timing THEN timing := TRUE; start := TIME(); END_IF;
+  IF TIME() - start >= PT THEN Q := FALSE; ET := PT; timing := FALSE;
+  ELSE ET := TIME() - start;
+  END_IF;
+END_IF;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK TP
+VAR_INPUT IN : BOOL; PT : TIME; END_VAR
+VAR_OUTPUT Q : BOOL; ET : TIME; END_VAR
+VAR state : INT; previous : BOOL; start : TIME; END_VAR
+IF state = 0 AND NOT previous AND IN THEN
+  state := 1; Q := TRUE; start := TIME();
+ELSIF state = 1 THEN
+  IF TIME() - start >= PT THEN state := 2; Q := FALSE; ET := PT;
+  ELSE ET := TIME() - start;
+  END_IF;
+END_IF;
+IF state = 2 AND NOT IN THEN
+  state := 0; ET := T#0s;
+END_IF;
+previous := IN;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK CTU
+VAR_INPUT CU : BOOL; R : BOOL; PV : INT; END_VAR
+VAR_OUTPUT Q : BOOL; CV : INT; END_VAR
+VAR previous : BOOL; END_VAR
+IF R THEN CV := 0;
+ELSIF CU AND NOT previous AND CV < 32767 THEN CV := CV + 1;
+END_IF;
+previous := CU;
+Q := CV >= PV;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK CTD
+VAR_INPUT CD : BOOL; LD : BOOL; PV : INT; END_VAR
+VAR_OUTPUT Q : BOOL; CV : INT; END_VAR
+VAR previous : BOOL; END_VAR
+IF LD THEN CV := PV;
+ELSIF CD AND NOT previous AND CV > -32768 THEN CV := CV - 1;
+END_IF;
+previous := CD;
+Q := CV <= 0;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK CTUD
+VAR_INPUT CU, CD, R, LD : BOOL; PV : INT; END_VAR
+VAR_OUTPUT QU, QD : BOOL; CV : INT; END_VAR
+VAR previousUp, previousDown, up, down : BOOL; END_VAR
+up := CU AND NOT previousUp;
+down := CD AND NOT previousDown;
+previousUp := CU;
+previousDown := CD;
+IF R THEN CV := 0;
+ELSIF LD THEN CV := PV;
+ELSIF NOT (up AND down) THEN
+  IF up AND CV < 32767 THEN CV := CV + 1;
+  ELSIF down AND CV > -32768 THEN CV := CV - 1;
+  END_IF;
+END_IF;
+QU := CV >= PV;
+QD := CV <= 0;
+END_FUNCTION_BLOCK
+`;
