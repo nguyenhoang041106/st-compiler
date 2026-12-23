@@ -167,3 +167,17 @@ test('needs code compiled for debugging', async () => {
   const plc = await load(SOURCE, { debug: false });
   assert.throws(() => new Debugger(plc), /debug/);
 });
+
+test('a variable can be written and forced by where it lives, not only by name', async () => {
+  const { plc, dbg } = await session();
+  const where = plc.resolve('p.c.value');
+  dbg.setBreakpoints([15]);
+  dbg.run();
+  dbg.force(where, 30);
+  dbg.stepOver();
+  assert.equal(plc.read('p.b'), 60);
+  assert.equal(plc.forced(where), 30);
+  dbg.unforce(where);
+  assert.equal(plc.forced(where), undefined);
+  assert.equal(plc.forced('p.c.value'), undefined);
+});

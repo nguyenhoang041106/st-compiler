@@ -23,6 +23,8 @@ export function parseAddress(text) {
   return { area, size, address: MEMORY[area] + Number(m[3]) * AREA_SIZE[size], bit: size === 'X' ? Number(m[4] ?? 0) : null };
 }
 
+const keyOf = (target) => (typeof target === 'string' ? target.toUpperCase() : `@${target.address}.${target.bit ?? ''}`);
+
 export class Plc {
   static async create(compiled) {
     const plc = new Plc(compiled);
@@ -166,19 +168,24 @@ export class Plc {
     writeScalar(this.view, a.address, { k: 'elem', name: AREA_TYPE[a.size] }, value, a.bit);
   }
 
+  // A target is a path, a direct address, or a place as resolve() returns it.
+  apply(target, value) {
+    if (typeof target !== 'string') writeScalar(this.view, target.address, target.type, value, target.bit);
+    else if (target.startsWith('%')) this.writeDirect(target, value);
+    else this.write(target, value);
+  }
+
   // Forced values are written before and after every scan, as on a real PLC.
-  force(path, value) {
-    this.forces.set(path, value);
-    this.apply(path, value);
+  force(target, value) {
+    this.forces.set(keyOf(target), { target, value });
+    this.apply(target, value);
   }
 
-  unforce(path) { this.forces.delete(path); }
+  unforce(target) { this.forces.delete(keyOf(target)); }
 
-  apply(path, value) {
-    if (path.startsWith('%')) this.writeDirect(path, value); else this.write(path, value);
-  }
+  forced(target) { return this.forces.get(keyOf(target))?.value; }
 
   applyForces() {
-    for (const [path, value] of this.forces) this.apply(path, value);
+    for (const { target, value } of this.forces.values()) this.apply(target, value);
   }
 }
