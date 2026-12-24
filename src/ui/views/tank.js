@@ -23,7 +23,7 @@ export default function (svg) {
     s('text', { x: 20, y: 30 }, 'valve'), s('text', { x: 172, y: 170 }, 'demand'),
     level,
     s('rect', { x: 236, y: TOP, width: 154, height: HEIGHT, class: 'chart' }),
-    s('text', { x: 236, y: TOP - 8 }, 'level and setpoint, 1 min'),
+    s('text', { x: 390, y: TOP - 8, 'text-anchor': 'end' }, 'last minute'),
     target, trace,
   );
 

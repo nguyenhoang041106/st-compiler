@@ -13,10 +13,10 @@ export default function (svg) {
   ['ground', 'first', 'second'].forEach((name, f) => {
     const y = BASE - f * FLOOR;
     const lamp = s('circle', { cx: 264, cy: y - 24, r: 8, class: 'lamp amber' });
-    const person = s('g', { class: 'person' }, s('circle', { cx: 140, cy: y - 28, r: 5 }), s('rect', { x: 135, y: y - 21, width: 10, height: 18, rx: 4 }));
+    const person = s('g', { class: 'person' }, s('circle', { cx: 149, cy: y - 28, r: 5 }), s('rect', { x: 144, y: y - 21, width: 10, height: 18, rx: 4 }));
     lamps.push(lamp); waiting.push(person);
-    fixed.push(s('line', { x1: 60, y1: y, x2: 158, y2: y, class: 'vessel' }), s('line', { x1: 242, y1: y, x2: 340, y2: y, class: 'vessel' }),
-      s('text', { x: 60, y: y - 6 }, `${name} floor`), lamp, s('text', { x: 278, y: y - 20 }, 'called'), person);
+    fixed.push(s('line', { x1: 36, y1: y, x2: 158, y2: y, class: 'vessel' }), s('line', { x1: 242, y1: y, x2: 340, y2: y, class: 'vessel' }),
+      s('text', { x: 36, y: y - 6 }, `${name} floor`), lamp, s('text', { x: 278, y: y - 20 }, 'called'), person);
   });
   const arrow = s('text', { x: 250, y: 16 });
   svg.replaceChildren(...fixed, car, left, right, arrow);
