@@ -55,6 +55,11 @@ tests.
 without the debugger's calls, and the result is compared with the compiler's own
 text form.
 
+## On GitHub
+
+On 24 December 2026 the Tests and Pages workflows both passed, and the
+published page was opened in a browser and ran the box sorter program.
+
 ## What was not checked
 
 - The fixes that came out of the independent review were checked by new tests
@@ -64,6 +69,5 @@ text form.
 - No real phone: phone widths were emulated in desktop Chrome, so the on-screen
   keyboard and touch gestures are untested.
 - Only Chrome. Not Firefox or Safari.
-- The GitHub Actions workflows have not run, because nothing was pushed.
 - No screen reader was used.
 - No long soak test of the page running for hours.
