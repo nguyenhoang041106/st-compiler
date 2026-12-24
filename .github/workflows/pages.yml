@@ -1,6 +1,8 @@
 # Publishes the site. Enable first: repository Settings, Pages, Source "GitHub Actions".
 name: Pages
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

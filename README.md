@@ -7,6 +7,8 @@ simulated machines for the programs to drive.
 
 No build step and no runtime dependencies: plain JavaScript modules.
 
+**Try it in the browser: <https://nguyenhoang041106.github.io/st-compiler/>**
+
 ![The box sorter running](docs/images/desktop-sorter.png)
 
 ## Run it
