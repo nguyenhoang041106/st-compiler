@@ -24,6 +24,9 @@ export function analyse(source) {
   let program = null;
   try {
     const tokens = tokenize(source, diags);
+    // A comment left open swallows the rest of the file, so anything the parser
+    // said about the missing end would only be noise.
+    if (diags.list.some((d) => d.code === 'E-COMMENT')) return { diagnostics: diags.sorted(), program: null };
     const { units } = parse(tokens, diags);
     // After a syntax error the later checks would only report its consequences.
     if (!diags.failed) program = check(units, standardLibrary(), diags, source.length);

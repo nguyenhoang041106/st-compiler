@@ -130,3 +130,35 @@ const once = [
 for (const [name, source, expected] of once) {
   test(`one message for ${name}`, () => assert.deepEqual(errorsOf(source), expected));
 }
+
+// One mistake, one message. Each of these gave several, or a misleading one.
+const single = [
+  ['missing THEN', prog('x : INT;', 'IF x = 1 x := 2; END_IF;\nx := 3;'), 'E-EXPECT', 5, 'THEN'],
+  ['missing THEN, body on the next lines', prog('x : INT;', 'IF x = 1\n  x := 2;\nELSE\n  x := 0;\nEND_IF;'), 'E-EXPECT', 6, 'THEN'],
+  ['missing DO', prog('x : INT;', 'WHILE x < 3 x := x + 1; END_WHILE;'), 'E-EXPECT', 5, 'DO'],
+  ['missing DO in FOR', prog('x, i : INT;', 'FOR i := 1 TO 3\n  x := i;\nEND_FOR;'), 'E-EXPECT', 6, 'DO'],
+  ['missing OF', prog('x : INT;', 'CASE x\n  1: x := 2;\nEND_CASE;'), 'E-EXPECT', 6, 'OF'],
+  ['CASE label without a colon', prog('x : INT;', 'CASE x OF\n  1 x := 2;\n  2: x := 3;\nEND_CASE;'), 'E-EXPECT', 6, "':'"],
+  ['second CASE label without a colon', prog('x : INT;', 'CASE x OF\n  1: x := 2;\n  2 x := 3;\nEND_CASE;'), 'E-EXPECT', 7, "':'"],
+  ['enumeration CASE label without a colon', 'TYPE C : (Red, Green); END_TYPE\n' + prog('c : C; x : INT;', 'CASE c OF\n  Red x := 2;\n  Green: x := 3;\nEND_CASE;'), 'E-EXPECT', 7, "':'"],
+  ['missing END_VAR', 'PROGRAM p\nVAR\n  x : INT;\nIF x > 0 THEN x := 1; END_IF;\nEND_PROGRAM', 'E-EXPECT', 4, 'END_VAR'],
+  ['missing END_VAR before an assignment', 'PROGRAM p\nVAR\n  x : INT;\nx := 1;\nEND_PROGRAM', 'E-EXPECT', 4, 'END_VAR'],
+  ['a type keyword as a variable name', prog('step, type : INT;', 'step := 1;'), 'E-RESERVED', 3, "'type'"],
+  ['unclosed brace comment', prog('x : INT;', '{ never closed\nx := 1;'), 'E-COMMENT', 5, '}'],
+  ['= used to give a parameter', 'FUNCTION f : INT VAR_INPUT a : INT; END_VAR f := a; END_FUNCTION\n' + prog('x : INT;', 'x := f(a = 1);'), 'E-ASSIGN-EQ', 6, "a := "],
+];
+
+for (const [name, src, code, line, phrase] of single) {
+  test(`one message only: ${name}`, () => {
+    const errors = analyse(src).diagnostics.filter((d) => d.severity === 'error');
+    assert.equal(errors.length, 1, errors.map((d) => `${d.line}: ${d.message}`).join(' | '));
+    const [d] = errors;
+    assert.deepEqual([d.code, d.line], [code, line], d.message);
+    assert.ok(`${d.message} ${d.hint ?? ''}`.includes(phrase), d.message);
+  });
+}
+
+test('a comparison is still a fine positional argument', () => {
+  const src = 'FUNCTION f : BOOL VAR_INPUT a : BOOL; END_VAR f := a; END_FUNCTION\n' + prog('a : INT; x : BOOL;', 'x := f(a = 1);');
+  assert.deepEqual(analyse(src).diagnostics.filter((d) => d.severity === 'error'), []);
+});

@@ -745,11 +745,16 @@ export function check(units, libUnits, diags, sourceLength) {
   }
 
   // Matches arguments to formal names. Returns a Map of name -> argument.
-  function matchArgs(node, formals, what, rest = false) {
+  function matchArgs(node, scope, formals, what, rest = false) {
     const out = new Map();
     let ok = true, named = false;
     node.args.forEach((arg, i) => {
       if (arg.name === null) {
+        // f(a = 1) with no variable `a` means the parameter a, not a comparison.
+        const { kind, op, l } = arg.value;
+        const meant = kind === 'binary' && op === '=' && l.kind === 'name' && !lookup(l.name, scope) && !enumValues.has(up(l.name))
+          ? formals.find((f) => up(f) === up(l.name)) : undefined;
+        if (meant) { diags.error('E-ASSIGN-EQ', `to give the parameter '${meant}' a value write ${meant} := value; '=' only compares`, arg); ok = false; return; }
         if (named) { diags.error('E-ARGS', 'a plain argument cannot follow a named one', arg); ok = false; return; }
         if (i >= formals.length && !rest) { ok = false; return; }
         out.set(i < formals.length ? formals[i] : `#${i}`, arg);
@@ -777,7 +782,7 @@ export function check(units, libUnits, diags, sourceLength) {
     const info = functionInfo(pou);
     calls.push([scope.pou?.name ?? null, pou.name, node]);
     const formals = info.params.map((p) => p.name);
-    const given = matchArgs(node, formals, pou.name);
+    const given = matchArgs(node, scope, formals, pou.name);
     if (!given) return bad();
     const args = [], outputs = [];
     for (const p of info.params) {
@@ -846,7 +851,7 @@ export function check(units, libUnits, diags, sourceLength) {
     const spec = builtinSpec(key);
     if (!spec) return null;
 
-    const given = matchArgs(node, spec.params, key, spec.rest);
+    const given = matchArgs(node, scope, spec.params, key, spec.rest);
     if (!given) return bad();
     const required = spec.rest ? spec.params.length : spec.params.length;
     if (given.size < required || node.args.some((a) => a.output)) {
@@ -956,7 +961,7 @@ export function check(units, libUnits, diags, sourceLength) {
       diags.error('E-ARGS', `name each parameter when calling ${fb.name}`, node, `for example ${place.name}(${params[0]?.name ?? 'IN'} := ...)`);
       return null;
     }
-    const given = matchArgs(node, params.map((p) => p.name), fb.name);
+    const given = matchArgs(node, scope, params.map((p) => p.name), fb.name);
     if (!given) return null;
     const inputs = [], inouts = [], outputs = [];
     for (const p of params) {

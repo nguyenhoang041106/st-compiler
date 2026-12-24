@@ -41,6 +41,37 @@ export function parse(tokens, diags) {
     return fail('E-EXPECT', `expected '${w}'${context ? ` ${context}` : ''}, found ${shown(peek())}`, peek());
   }
 
+  // A missing THEN, DO or OF is reported and parsing carries on as if it were
+  // there, so that the matching END_ is not reported as well.
+  function keyword(w, context) {
+    if (eat(w)) return;
+    diags.error('E-EXPECT', `expected '${w}' ${context}, found ${shown(peek())}`, peek());
+    const { line } = diags.position(peek().start);
+    for (let k = 0; peek(k).type !== 'eof' && diags.position(peek(k).start).line === line; k++) {
+      if (peek(k).upper !== w) continue;
+      for (let i = 0; i <= k; i++) next();
+      return;
+    }
+  }
+
+  // A word followed by one of these is being declared, whatever the word is.
+  const beingDeclared = () => [':', ',', 'AT'].includes(peek(1).upper);
+
+  // A reserved word used as a variable name is reported once and then accepted.
+  function declaredName() {
+    const t = peek();
+    if (t.type !== 'word' || !RESERVED.has(t.upper) || !beingDeclared()) return name('a variable name');
+    diags.error('E-RESERVED', `'${t.text}' is a reserved word and cannot be used as a variable name`, t);
+    next();
+    return { name: t.text, start: t.start, end: t.end };
+  }
+
+  // A statement where a declaration was expected means END_VAR was left out.
+  function looksLikeStatement() {
+    if (['IF', 'CASE', 'FOR', 'WHILE', 'REPEAT'].includes(peek().upper)) return !beingDeclared();
+    return peek().type === 'word' && !RESERVED.has(peek().upper) && [':=', '(', '.', '['].includes(peek(1).upper);
+  }
+
   // A missing ';' is reported where it belongs and parsing carries on.
   function semicolon() {
     if (eat(';')) return;
@@ -82,7 +113,7 @@ export function parse(tokens, diags) {
     if (eat('STRUCT')) {
       const fields = [];
       while (!is('END_STRUCT')) {
-        if (peek().type === 'eof' || POU_STARTS.has(peek().upper)) expect('END_STRUCT', 'to close STRUCT');
+        if (peek().type === 'eof' || (POU_STARTS.has(peek().upper) && !beingDeclared())) expect('END_STRUCT', 'to close STRUCT');
         fields.push(varDecl());
       }
       next();
@@ -141,7 +172,7 @@ export function parse(tokens, diags) {
   function varDecl() {
     const names = [];
     do {
-      const n = name('a variable name');
+      const n = declaredName();
       let at = null;
       if (eat('AT')) {
         if (peek().type !== 'direct') fail('E-ADDRESS', "AT must be followed by an address such as %IX0.0", peek());
@@ -163,7 +194,7 @@ export function parse(tokens, diags) {
       if (next().upper === 'CONSTANT') block.constant = true;
     }
     while (!is('END_VAR')) {
-      if (peek().type === 'eof' || POU_STARTS.has(peek().upper) || CLOSERS.has(peek().upper)) {
+      if (peek().type === 'eof' || ((POU_STARTS.has(peek().upper) || CLOSERS.has(peek().upper)) && !beingDeclared()) || looksLikeStatement()) {
         diags.error('E-EXPECT', `expected 'END_VAR' to close ${t.upper}, found ${shown(peek())}`, peek());
         return block;
       }
@@ -254,11 +285,20 @@ export function parse(tokens, diags) {
     return [':', ',', '..'].includes(peek(j).upper);
   }
 
+  // A label whose ':' was left out: a number, or one word followed by another.
+  function atBareLabel() {
+    const k = peek().upper === '-' ? 1 : 0;
+    const t = peek(k);
+    if (t.type === 'int' || t.type === 'qualified') return true;
+    const after = peek(k + 1);
+    return t.type === 'word' && !RESERVED.has(t.upper) && after.type === 'word' && !RESERVED.has(after.upper);
+  }
+
   function caseBody() {
     const ends = new Set(['END_CASE', 'ELSE']);
     openBlocks.push(ends);
     const list = [];
-    while (!ends.has(peek().upper) && !(CLOSERS.has(peek().upper) && endsAnOuterBlock(peek().upper)) && peek().type !== 'eof' && !POU_STARTS.has(peek().upper) && !atCaseLabel()) {
+    while (!ends.has(peek().upper) && !(CLOSERS.has(peek().upper) && endsAnOuterBlock(peek().upper)) && peek().type !== 'eof' && !POU_STARTS.has(peek().upper) && !atCaseLabel() && !atBareLabel()) {
       try {
         const s = statement();
         if (s) list.push(s);
@@ -281,7 +321,7 @@ export function parse(tokens, diags) {
         let otherwise = null;
         do {
           const cond = expression();
-          expect('THEN', 'after the condition');
+          keyword('THEN', 'after the condition');
           branches.push({ cond, body: statements(new Set(['ELSIF', 'ELSE', 'END_IF'])) });
         } while (eat('ELSIF'));
         if (eat('ELSE')) otherwise = statements(new Set(['END_IF']));
@@ -292,17 +332,17 @@ export function parse(tokens, diags) {
       case 'CASE': {
         next();
         const selector = expression();
-        expect('OF', 'after the CASE value');
+        keyword('OF', 'after the CASE value');
         const clauses = [];
         let otherwise = null;
         while (!is('END_CASE') && !is('ELSE') && peek().type !== 'eof' && !(CLOSERS.has(peek().upper) && endsAnOuterBlock(peek().upper))) {
-          if (!atCaseLabel()) fail('E-EXPECT', `expected a CASE label or END_CASE, found ${shown(peek())}`, peek());
+          if (!atCaseLabel() && !atBareLabel()) fail('E-EXPECT', `expected a CASE label or END_CASE, found ${shown(peek())}`, peek());
           const labels = [];
           do {
             const lo = expression();
             labels.push({ lo, hi: eat('..') ? expression() : null });
           } while (eat(','));
-          expect(':', 'after the CASE label');
+          if (!eat(':')) diags.error('E-EXPECT', `expected ':' after the CASE label, found ${shown(peek())}`, peek());
           clauses.push({ labels, body: caseBody() });
         }
         if (eat('ELSE')) { eat(':'); otherwise = statements(new Set(['END_CASE'])); }
@@ -317,7 +357,7 @@ export function parse(tokens, diags) {
         expect('TO', 'in the FOR statement');
         const to = expression();
         const by = eat('BY') ? expression() : null;
-        expect('DO', 'after the FOR range');
+        keyword('DO', 'after the FOR range');
         const head = span(t);
         const body = statements(new Set(['END_FOR']));
         closeBlock('END_FOR');
@@ -326,7 +366,7 @@ export function parse(tokens, diags) {
       case 'WHILE': {
         next();
         const cond = expression();
-        expect('DO', 'after the condition');
+        keyword('DO', 'after the condition');
         const head = span(t);
         const body = statements(new Set(['END_WHILE']));
         closeBlock('END_WHILE');

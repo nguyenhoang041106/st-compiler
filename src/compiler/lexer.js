@@ -39,6 +39,7 @@ export function tokenize(source, diags) {
     }
     if (c === '{') { // pragma, ignored
       while (i < n && source[i] !== '}') i++;
+      if (i >= n) bad('E-COMMENT', 'this { comment is never closed', start, 'add } where the comment should end');
       i++;
       continue;
     }
