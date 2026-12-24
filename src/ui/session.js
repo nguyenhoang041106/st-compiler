@@ -8,6 +8,7 @@ import { connect } from '../machines/base.js';
 
 export const SCAN_MS = 10;
 const MOST_SCANS_PER_TICK = 100;   // after a hidden tab, carry on instead of racing to catch up
+const SLICE_MS = 50;               // then the page gets a turn, however far behind the scans are
 
 export class Session {
   constructor() {
@@ -75,9 +76,12 @@ export class Session {
   tick(ms) {
     if (this.state !== 'running') return;
     this.owed = Math.min(this.owed + ms, MOST_SCANS_PER_TICK * SCAN_MS);
+    const began = performance.now();
     while (this.owed >= SCAN_MS && this.state === 'running') {
       this.owed -= SCAN_MS;
       this.advance('run');
+      // Slow scans make machine time run slow, not the buttons.
+      if (performance.now() - began > SLICE_MS) this.owed = 0;
     }
   }
 

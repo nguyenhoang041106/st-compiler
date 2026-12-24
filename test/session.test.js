@@ -128,3 +128,24 @@ test('names the program gives to addresses', async () => {
   assert.equal(session.nameAt('%QX0.2'), 'bOut');
   assert.equal(session.nameAt('%IX9.0'), null);
 });
+
+test('a force set on a terminal address is the same force as on the variable there', async () => {
+  const session = await open('tour', 'PROGRAM p VAR i AT %IX0.3 : BOOL; w AT %QW1 : INT; END_VAR END_PROGRAM');
+  const { plc } = session;
+  session.force('%IX0.3', true);
+  assert.equal(plc.forced(plc.resolve('p.i')), true);
+  session.unforce(plc.resolve('p.i'));
+  assert.equal(plc.forced('%IX0.3'), undefined);
+  session.force(plc.resolve('p.w'), 7);
+  assert.equal(plc.forced('%QW1'), 7);
+});
+
+test('a program with slow scans gives the page back instead of catching up', async () => {
+  const session = await open('tour', 'PROGRAM p VAR i, j : DINT; END_VAR FOR i := 1 TO 900000 DO j := j + i; END_FOR; END_PROGRAM');
+  session.run();
+  const before = performance.now();
+  session.tick(1000);
+  const took = performance.now() - before;
+  assert.ok(session.plc.scans >= 1 && session.plc.scans < 100, `${session.plc.scans} scans`);
+  assert.ok(took < 400, `one tick took ${took.toFixed(0)} ms`);
+});

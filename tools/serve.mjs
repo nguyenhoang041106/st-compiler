@@ -12,6 +12,7 @@ export function serve(port = 8080) {
     try {
       let path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
       if (path.endsWith('/')) path += 'index.html';
+      if (path.split(/[/\\]/).some((part) => part.startsWith('.'))) throw new Error('hidden');
       const file = normalize(join(root, path));
       if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('outside');
       const body = await readFile(file);

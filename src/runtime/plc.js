@@ -23,7 +23,13 @@ export function parseAddress(text) {
   return { area, size, address: MEMORY[area] + Number(m[3]) * AREA_SIZE[size], bit: size === 'X' ? Number(m[4] ?? 0) : null };
 }
 
-const keyOf = (target) => (typeof target === 'string' ? target.toUpperCase() : `@${target.address}.${target.bit ?? ''}`);
+// A direct address and the variable declared at it are one thing to force, so
+// both are keyed by where they are in memory.
+const keyOf = (target) => {
+  if (typeof target === 'string' && !target.startsWith('%')) return target.toUpperCase();
+  const { address, bit } = typeof target === 'string' ? parseAddress(target) : target;
+  return `@${address}.${bit ?? ''}`;
+};
 
 export class Plc {
   static async create(compiled) {

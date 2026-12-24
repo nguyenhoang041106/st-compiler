@@ -44,10 +44,12 @@ export function parseValue(typed, type) {
     throw new Error('type TRUE or FALSE');
   }
   if (type.name === 'TIME') {
-    const body = t.replace(/^(t|time)#/i, '').replace(/_/g, '');
+    const signed = t.replace(/^(t|time)#/i, '').replace(/_/g, '');
+    const body = signed.replace(/^-/, '');
     const parts = [...body.matchAll(/(\d+(?:\.\d+)?)(ms|d|h|m|s)/gi)];
     if (!parts.length || parts.map((p) => p[0]).join('') !== body) throw new Error('type a time such as T#2s500ms');
-    return parts.reduce((sum, p) => sum + Number(p[1]) * { d: 86400000, h: 3600000, m: 60000, s: 1000, ms: 1 }[p[2].toLowerCase()], 0);
+    const total = parts.reduce((sum, p) => sum + Number(p[1]) * { d: 86400000, h: 3600000, m: 60000, s: 1000, ms: 1 }[p[2].toLowerCase()], 0);
+    return body === signed ? total : -total;
   }
   const plain = t.replace(/_/g, '').replace(/^(16|8|2)#/, (m, base) => ({ 16: '0x', 8: '0o', 2: '0b' })[base]);
   if (type.name === 'REAL' || type.name === 'LREAL') {

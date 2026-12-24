@@ -53,3 +53,8 @@ test('typed values are checked against the type', () => {
     assert.throws(() => parseValue(text, type(t)), Error, `${text} as ${t}`);
   }
 });
+
+test('a time typed into the watch table may be negative, as it is shown', () => {
+  assert.equal(parseValue('T#-5s', { k: 'elem', name: 'TIME' }), -5000);
+  assert.equal(parseValue(formatTime(-1500), { k: 'elem', name: 'TIME' }), -1500);
+});
