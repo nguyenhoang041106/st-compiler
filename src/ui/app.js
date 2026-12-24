@@ -192,7 +192,7 @@ function describeState() {
   if (state === 'fault') return `Stopped by a fault: ${session.fault.message}. Press Reset.`;
   if (state === 'paused') {
     const inside = where.stack.length > 1 ? `, in ${where.pou}` : '';
-    return `Paused before line ${where.line}${inside}. ${clock}.${changed}`;
+    return `Paused before line ${where.line}${inside}. Scan ${plc.scans + 1}, ${(plc.time / 1000).toFixed(2)} s.${changed}`;
   }
   if (state === 'running') return `Running. ${clock}.${changed}`;
   if (state === 'ready') return `Ready.${changed}`;
@@ -280,11 +280,27 @@ $('restore').addEventListener('click', () => {
   store.remove(`source:${example.id}`);
   choose(example.id);
 });
-$('download').addEventListener('click', () => {
-  if (!session.compiled) return;
-  const url = URL.createObjectURL(new Blob([session.compiled.wasm], { type: 'application/wasm' }));
-  h('a', { href: url, download: `${example.id}.wasm` }).click();
+function saveFile(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  h('a', { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('download').addEventListener('click', () => {
+  if (session.compiled) saveFile(`${example.id}.wasm`, session.compiled.wasm, 'application/wasm');
+});
+$('save').addEventListener('click', () => saveFile(`${example.id}.st`, editor.value, 'text/plain'));
+$('open').addEventListener('click', () => $('open-file').click());
+// An opened program takes the place of the current example's text and drives its machine.
+$('open-file').addEventListener('change', async () => {
+  const [file] = $('open-file').files;
+  if (!file) return;
+  const source = (await file.text()).replace(/\r\n?/g, '\n');
+  $('open-file').value = '';          // so that the same file can be opened again
+  breakpoints = new Set();
+  lastText = source;
+  editor.value = source;
+  edited(source);
 });
 for (const button of document.querySelectorAll('.views button')) button.addEventListener('click', () => showView(button.dataset.view));
 for (const tab of document.querySelectorAll('[role="tab"]')) tab.addEventListener('click', () => showTab(tab.id));

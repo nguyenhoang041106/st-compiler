@@ -37,7 +37,12 @@
       <div id="editor" class="editor"></div>
       <div class="editor-foot">
         <span id="size"></span>
-        <button id="restore" type="button" class="quiet">Restore example</button>
+        <span class="files">
+          <button id="open" type="button" class="quiet">Open file</button>
+          <button id="save" type="button" class="quiet">Save file</button>
+          <button id="restore" type="button" class="quiet">Restore example</button>
+        </span>
+        <input id="open-file" type="file" accept=".st,.txt,text/plain" hidden>
       </div>
       <ul id="problems" class="problems" aria-label="Errors and warnings"></ul>
     </section>

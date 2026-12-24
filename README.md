@@ -26,6 +26,8 @@ not, because browsers refuse to load modules from a file.
 3. Click an input terminal to force it: TRUE, then FALSE, then released.
 4. Break the program (delete a `;`) and read the message.
 5. Open the **WebAssembly** tab to see what was generated.
+6. **Save file** and **Open file** keep your own programs. An opened program
+   drives the machine of the example that is selected.
 
 | Example | What the program has to do |
 |---|---|

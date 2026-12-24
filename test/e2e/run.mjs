@@ -3,6 +3,7 @@
 //   SHOTS=1 npm run e2e    check and refresh the pictures in docs/images
 // CHROME=/path/to/chrome picks the browser; otherwise the installed Chrome.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { serve } from '../../tools/serve.mjs';
 
@@ -203,6 +204,25 @@ await check('the WebAssembly tab shows the module and offers it for download', d
   assert.match(await page.textContent('#wat pre'), /^\(module/);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
   assert.equal(download.suggestedFilename(), 'sorter.wasm');
+});
+
+await check('a program can be saved to a file and opened again', desktop, async (page) => {
+  await choose(page, 'sorter');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  assert.equal(download.suggestedFilename(), 'sorter.st');
+  const saved = readFileSync(await download.path(), 'utf8');
+  assert.equal(saved, await page.inputValue('textarea'));
+  await page.setInputFiles('#open-file', { name: 'mine.st', mimeType: 'text/plain', buffer: Buffer.from('PROGRAM Mine\r\nVAR n : INT; END_VAR\r\nn := n + 1;\r\nEND_PROGRAM\r\n') });
+  await page.waitForFunction(() => document.querySelector('textarea').value.startsWith('PROGRAM Mine'));
+  assert.ok(!(await page.inputValue('textarea')).includes('\r'));
+  await page.click('#scan');
+  assert.equal(await row(page, 'n').locator('.value').textContent(), '1');
+});
+
+await check('a paused status says which scan it is in', desktop, async (page) => {
+  await choose(page, 'tour');
+  await page.click('#into');
+  await until(page, /Paused before line \d+\. Scan 1, 0\.01 s\./);
 });
 
 await check('320px wide: all three panels fit', small, async (page) => {
