@@ -11,12 +11,13 @@ or `//` to the end of the line.
 | `FUNCTION_BLOCK` | Keeps its variables between calls. Declare an instance, then call it with named parameters. |
 | `FUNCTION` | Returns a value by assigning to its own name. Locals start fresh on every call. |
 | `TYPE` | Enumerations, structures, arrays and aliases. |
-| `VAR_GLOBAL` | Reached from blocks through `VAR_EXTERNAL`. |
+| `VAR_GLOBAL` | Seen by programs, functions and blocks. `VAR_EXTERNAL` may repeat the declaration, and its type is checked. |
 
 Recursion is rejected, direct or indirect. A `CONFIGURATION` section is skipped.
 
 Variable sections: `VAR`, `VAR_INPUT`, `VAR_OUTPUT`, `VAR_IN_OUT`, `VAR_TEMP`,
-with `CONSTANT` and `RETAIN` (`RETAIN` is accepted and has no effect).
+with `CONSTANT` (on `VAR`, `VAR_TEMP` and `VAR_GLOBAL`) and `RETAIN` (accepted,
+no effect). A constant can be used in array bounds and starting values.
 
 ## Types
 
@@ -32,6 +33,10 @@ with `CONSTANT` and `RETAIN` (`RETAIN` is accepted and has no effect).
 
 Literals: `12`, `1_000`, `16#FF`, `2#1010`, `8#17`, `3.5e2`, `INT#12`,
 `T#1h2m3s4ms`, `TRUE`, `Color#Red`.
+
+A `TYPE` may give a starting value (`Percent : INT := 50;`). A value on the
+variable is laid over it: a structure keeps the fields you do not mention, and a
+list for an array replaces the type's list.
 
 ## Statements
 
@@ -51,7 +56,7 @@ one decides.
 (inputs, read only), `%Q` (outputs) and `%M` (flags). Sizes are `X` (bit), `B`,
 `W`, `D`, `L`. The number counts in units of the size, so `%IW1` is bytes 2
 and 3, and `%IX2.0` is the low bit of `%IW1`. A single bit of a bit string or
-integer is `x.3` or `x.%X3`.
+integer is `x.3` or `x.%X3`. A single bit cannot be passed to `VAR_IN_OUT`.
 
 ## Standard functions and blocks
 

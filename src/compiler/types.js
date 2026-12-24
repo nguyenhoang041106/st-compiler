@@ -32,6 +32,17 @@ const WIDENS = {
   DWORD: ['LWORD'],
 };
 
+// Starting value `over` laid on top of `base`. A structure keeps the fields not
+// mentioned, at any depth; a list for an array, or a single value, replaces what
+// was there.
+export function overlay(base, over) {
+  if (over === undefined) return base;
+  if (!(base instanceof Map && over instanceof Map)) return over;
+  const out = new Map(base);
+  for (const [name, v] of over) out.set(name, overlay(out.get(name), v));
+  return out;
+}
+
 export function typeName(t) {
   if (!t) return '?';
   if (t.k === 'array') return `ARRAY[${t.dims.map((d) => `${d.lo}..${d.hi}`).join(', ')}] OF ${typeName(t.elem)}`;

@@ -59,7 +59,8 @@ export class Plc {
     const where = this.meta.statements[f.statement];
     const message = {
       div0: 'division by zero',
-      bounds: `index ${detail} is outside ${f.lo}..${f.hi}`,
+      // The index arrives as 64 bits; an unsigned one is shown as written.
+      bounds: `index ${f.unsigned ? BigInt.asUintN(64, detail) : detail} is outside ${f.lo}..${f.hi}`,
       watchdog: `watchdog: the scan looped more than ${f.limit} times`,
       mux: `MUX has no input number ${detail}`,
     }[f.code];

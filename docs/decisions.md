@@ -42,8 +42,9 @@ asking first, so any of them can be changed.
     the standard says.
 11. **Narrowing conversions must be written out** (`REAL_TO_INT`). Widening is
     implicit only where no value can change meaning.
-12. **`FOR` evaluates the end and step once**, and stops rather than wrapping
-    round when the counter reaches the limit of its type.
+12. **`FOR` evaluates the end and step once**, and ends the loop at the limit of
+    the counter's type instead of wrapping round and running on. The counter
+    itself is left holding the wrapped value (a `SINT` run to 127 ends as -128).
 13. **Real addresses overlap as on a PLC:** `%IX0.0` is bit 0 of byte 0 and
     `%IW0` is bytes 0 and 1.
 
@@ -74,6 +75,20 @@ asking first, so any of them can be changed.
 22. **A forced variable is set before and after each scan.** The program may
     overwrite it mid-scan, but the machine always sees the forced value.
 
+## Corners found in review
+
+23. **Starting values follow MATIEC:** a structure keeps the fields a variable
+    does not mention; a list for an array replaces the type's list, and the
+    elements not listed take the element type's own starting value.
+24. **A standard function on a line of its own is an error.** It only works out
+    a value, so the line is nearly always a forgotten `x :=`.
+25. **A variable does not hide a standard function.** With a variable `max`,
+    `MAX(max, 1)` still works, because a number cannot be called.
+26. **A call takes its arguments and gives its outputs as if each were copied
+    at once**, so an index such as `a[f(1)]` cannot change them underneath.
+27. **`ELSIF` conditions are steps of their own**, so a fault in one names its
+    line and a breakpoint can sit on it.
+
 ## Git
 
-23. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.
+28. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.

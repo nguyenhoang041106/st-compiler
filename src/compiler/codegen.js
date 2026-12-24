@@ -5,7 +5,7 @@
 //   - one function per FUNCTION_BLOCK (parameter: address of the instance)
 //   - one function per PROGRAM, and `scan`, which runs them all once
 
-import { T, alignUp, range } from './types.js';
+import { T, alignUp, range, overlay } from './types.js';
 import { MEMORY } from './memory.js';
 import { encodeModule, printModule } from './wasm.js';
 
@@ -14,7 +14,7 @@ const IMPORTS = [
   { name: 'step', params: ['i32'], results: [] },          // debugger: before a statement
   { name: 'enter', params: ['i32', 'i32'], results: [] },  // debugger: entering a block
   { name: 'leave', params: [], results: [] },
-  { name: 'fault', params: ['i32', 'i32'], results: [] },  // a run-time error; does not return
+  { name: 'fault', params: ['i32', 'i64'], results: [] },  // a run-time error; does not return
   ...MATH.map((name) => ({ name, params: ['f64'], results: ['f64'] })),
   { name: 'pow', params: ['f64', 'f64'], results: ['f64'] },
 ].map((i) => ({ module: 'env', ...i }));
@@ -52,6 +52,14 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
   const functions = [];
   const pouList = [];
 
+  // Room of its own for one place in the code, used to set values aside.
+  const scratch = (size) => {
+    top = alignUp(top, 8);
+    const at = top;
+    top += size;
+    return at;
+  };
+
   // VAR_TEMP areas are reset from a template on every call.
   const templateFor = (size, temps) => {
     top = alignUp(top, 8);
@@ -83,7 +91,7 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
     function fault(code, extra = {}, detail = null) {
       const site = faults.push({ code, statement, ...extra }) - 1;
       emit('i32.const', site);
-      if (detail === null) emit('i32.const', 0); else emit('local.get', detail);
+      if (detail === null) emit('i64.const', 0); else emit('local.get', detail);   // an i64 local
       emit('call', IMPORT.fault);
       emit('unreachable');
     }
@@ -111,19 +119,21 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
         emit('i32.load', 0, base.at);
       } else emit('i32.const', 0);
       for (const index of place.indices) {
-        const wide = valueType(index.expr.type) === 'i64';
-        const t = local(wide ? 'i64' : 'i32');
+        const type = index.expr.type;
+        const narrow = valueType(type) === 'i32';
+        const n = local('i64'), t = local('i64');
         value(index.expr);
-        const w = wide ? 'i64' : 'i32';
-        emit(`${w}.const`, index.lo); emit(`${w}.sub`); emit('local.tee', t);
-        emit(`${w}.const`, index.len); emit(`${w}.ge_u`);
+        if (narrow) emit(type.signed ? 'i64.extend_i32_s' : 'i64.extend_i32_u');
+        emit('local.tee', n);
+        emit('i64.const', index.lo); emit('i64.sub'); emit('local.tee', t);
+        emit('i64.const', index.len); emit('i64.ge_u');
+        // A ULINT above the LINT range looks negative here and could wrap back
+        // into the array when a negative lower bound is taken away.
+        if (!type.signed && !narrow) { emit('local.get', n); emit('i64.const', 0); emit('i64.lt_s'); emit('i32.or'); }
         open('if');
-        const shown = local('i32');
-        emit('local.get', t); emit(`${w}.const`, index.lo); emit(`${w}.add`); if (wide) emit('i32.wrap_i64');
-        emit('local.set', shown);
-        fault('bounds', { lo: index.lo, hi: index.lo + index.len - 1 }, shown);
+        fault('bounds', { lo: index.lo, hi: index.lo + index.len - 1, unsigned: !type.signed }, n);
         close();
-        emit('local.get', t); if (wide) emit('i32.wrap_i64');
+        emit('local.get', t); emit('i32.wrap_i64');
         emit('i32.const', index.stride); emit('i32.mul'); emit('i32.add');
       }
     }
@@ -393,9 +403,10 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
         case 'MUX': {
           const k = local('i32');
           value(a0); convert(a0.type, T.DINT); emit('local.set', k);
+          const shown = local('i64');
           const choices = e.args.slice(1).map(hold);
           emit('local.get', k); emit('i32.const', choices.length); emit('i32.ge_u');
-          open('if'); fault('mux', {}, k); close();
+          open('if'); emit('local.get', k); emit('i64.extend_i32_s'); emit('local.set', shown); fault('mux', {}, shown); close();
           let acc = choices[0];
           for (let i = 1; i < choices.length; i++) {
             emit('local.get', choices[i]); emit('local.get', acc); emit('local.get', k); emit('i32.const', i); emit('i32.eq'); emit('select');
@@ -447,10 +458,15 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
     function call(e) {
       const f = e.fn;
       // Evaluate every argument before touching the callee's frame.
-      const args = e.args.map((arg) => {
+      const args = e.args.map((arg, i) => {
         if (arg.value) return { ...arg, slot: hold(arg.value) };
         const slot = local('i32');
-        fullAddress(arg.place);
+        if (!arg.byRef && i < e.args.length - 1) {
+          // A later argument may change this variable, so keep a copy from now.
+          const kept = scratch(arg.param.type.size);
+          copy(() => emit('i32.const', kept), () => fullAddress(arg.place), arg.param.type.size);
+          emit('i32.const', kept);
+        } else fullAddress(arg.place);
         emit('local.set', slot);
         return { ...arg, slot };
       });
@@ -463,19 +479,40 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
       emit('call', fnIndex.get(f));
       const result = local(valueType(f.ret.type));
       emit('i32.const', 0); emit(loadOp(f.ret.type), 0, f.ret.offset); emit('local.set', result);
-      for (const out of e.outputs) copyOut(out, () => emit('i32.const', 0), out.param.offset);
+      // Working out where an output goes (a[f(1)]) may call this function again
+      // and overwrite its frame, so take the outputs out of it first.
+      const kept = e.outputs.map((out) => {
+        const { type } = out.param;
+        if (isScalarType(type)) {
+          const slot = local(valueType(type));
+          emit('i32.const', 0); emit(loadOp(type), 0, out.param.offset); emit('local.set', slot);
+          return { out, slot };
+        }
+        const address = scratch(type.size);
+        copy(() => emit('i32.const', address), () => emit('i32.const', out.param.offset), type.size);
+        return { out, address };
+      });
+      for (const { out, slot, address } of kept) {
+        if (slot === undefined) copy(() => fullAddress(out.place), () => emit('i32.const', address), out.param.type.size);
+        else store(out, () => emit('local.get', slot));
+      }
       emit('local.get', result);
     }
 
-    // Copies an output of a function or block to the caller's variable.
-    function copyOut({ param, place, negated }, base, offset) {
+    // Copies an output of a block to the caller's variable.
+    function copyOut(out, base, offset) {
+      const { param, place } = out;
       if (!isScalarType(param.type)) {
         copy(() => fullAddress(place), () => { base(); emit('i32.const', offset); emit('i32.add'); }, param.type.size);
         return;
       }
+      store(out, () => { base(); emit(loadOp(param.type), 0, offset); });
+    }
+
+    // Writes the output value pushed by `produce`, converted to fit.
+    function store({ param, place, negated }, produce) {
       write(place, () => {
-        base();
-        emit(loadOp(param.type), 0, offset);
+        produce();
         if (negated) emit('i32.eqz');
         else if (param.type.k === 'elem' && param.type !== place.type) convert(param.type, place.type);
       });
@@ -509,7 +546,7 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
     function conditional(s) {
       let depth = 0;
       s.branches.forEach((branch, i) => {
-        if (i > 0) emit('else');
+        if (i > 0) { emit('else'); hook(branch.stmt); }
         value(branch.cond);
         open('if');
         depth++;
@@ -658,7 +695,7 @@ export function generate(program, { debug = true, watchdog = 1_000_000 } = {}) {
   for (const b of program.blocks) {
     let temps = null;
     if (b.temps) {
-      const list = b.fields.filter((f) => f.section === 'temp').map((f) => ({ offset: f.offset - b.temps.offset, type: f.type, init: f.init }));
+      const list = b.fields.filter((f) => f.section === 'temp' && !f.constant).map((f) => ({ offset: f.offset - b.temps.offset, type: f.type, init: f.init }));
       temps = { offset: b.temps.offset, size: b.temps.size, template: templateFor(b.temps.size, list) };
     }
     functions.push(compileUnit(b.body, { name: b.name, kind: 'function_block', lib: b.lib, params: ['i32'], temps }));
@@ -714,13 +751,12 @@ function initialMemory(images, size) {
       if (bit !== undefined && bit !== null) { if (v) bytes[address] |= 1 << bit; return; }
       scalar(address, t, v);
     } else if (t.k === 'array') {
-      const own = init ?? t.typeInit;
-      for (let i = 0; i < t.count; i++) write(address + i * t.stride, t.elem, own?.[i]);
+      for (let i = 0; i < t.count; i++) write(address + i * t.stride, t.elem, overlay(t.elemInit, init?.[i]));
     } else if (t.k === 'struct' || t.k === 'fb') {
-      const own = init ?? t.typeInit;
+      const own = init;
       for (const f of t.fields) {
-        if (f.byRef || (f.constant && f.root !== 'abs')) continue;
-        write(address + f.offset, f.type, own?.get(f.upper) ?? f.init);
+        if (f.byRef || f.constant) continue;   // a constant of a block is not part of its instances
+        write(address + f.offset, f.type, overlay(f.init, own?.get(f.upper)));
       }
     }
   }

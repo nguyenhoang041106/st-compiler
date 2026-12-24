@@ -2,7 +2,7 @@
 // variable an address, and builds a typed tree that the code generator can turn
 // into WebAssembly without making any further decisions about meaning.
 
-import { T, ANY_INT_LIT, ANY_REAL_LIT, TYPE_ALIASES, typeName, sameType, widens, isInteger, isNumeric, range, wrapInt, alignUp } from './types.js';
+import { T, ANY_INT_LIT, ANY_REAL_LIT, TYPE_ALIASES, typeName, sameType, widens, isInteger, isNumeric, range, wrapInt, alignUp, overlay } from './types.js';
 import { BUILTINS, REAL_FUNCTIONS } from './builtins.js';
 import { closest } from './diagnostics.js';
 import { MEMORY } from './memory.js';
@@ -68,7 +68,7 @@ export function check(units, libUnits, diags, sourceLength) {
         const count = dims.reduce((n, d) => n * (d.hi - d.lo + 1), 1);
         const stride = alignUp(element.size, element.align);
         if (count * stride > MEMORY.MAX_BYTES / 2) { diags.error('E-BOUNDS', 'this array is too large', spec); return ERR; }
-        return { k: 'array', dims, elem: element, count, stride, size: count * stride, align: element.align };
+        return { k: 'array', dims, elem: element, elemInit: startOf(spec.elem), count, stride, size: count * stride, align: element.align };
       }
       case 'struct': {
         const fields = [];
@@ -82,7 +82,7 @@ export function check(units, libUnits, diags, sourceLength) {
             if (seen.has(up(n.name))) { diags.error('E-DUPLICATE', `the field '${n.name}' is declared twice`, n); continue; }
             seen.add(up(n.name));
             size = alignUp(size, ft.align);
-            fields.push({ name: n.name, upper: up(n.name), type: ft, offset: size, init: d.init ? evalInit(d.init, ft) : undefined });
+            fields.push({ name: n.name, upper: up(n.name), type: ft, offset: size, init: overlay(startOf(d.type), d.init ? evalInit(d.init, ft) : undefined) });
             size += ft.size;
             align = Math.max(align, ft.align);
           }
@@ -110,6 +110,14 @@ export function check(units, libUnits, diags, sourceLength) {
     }
   }
 
+  // What a variable of this type starts as before anything is said on the
+  // variable itself. The type keeps one identity whatever it starts with.
+  function startOf(spec) {
+    if (spec.kind !== 'named') return undefined;
+    const t = types.get(up(spec.name));
+    return t?.type && t.type !== ERR ? overlay(startOf(t.decl.spec), t.start) : undefined;
+  }
+
   function resolveNamed(spec) {
     const key = up(spec.name);
     if (T[key]) return T[key];
@@ -118,12 +126,12 @@ export function check(units, libUnits, diags, sourceLength) {
       if (t.type) return t.type;
       if (t.resolving) { diags.error('E-RECURSION', `the type '${spec.name}' contains itself`, spec); return ERR; }
       t.resolving = true;
-      let type = resolveType(t.decl.spec, t.decl.name);
-      if (t.decl.init && type !== ERR) {
-        const init = evalInit(t.decl.init, type);
-        type = { ...type, typeInit: init };
-        if (type.k === 'enum' && typeof init === 'bigint') type.default = init;
-      }
+      // A TYPE sees only global constants, wherever it happens to be used first.
+      const type = withConstants(new Map(), () => {
+        const resolved = resolveType(t.decl.spec, t.decl.name);
+        if (t.decl.init && resolved !== ERR) t.start = evalInit(t.decl.init, resolved);
+        return resolved;
+      });
       t.resolving = false;
       t.type = type;
       return type;
@@ -154,7 +162,8 @@ export function check(units, libUnits, diags, sourceLength) {
     // VAR_TEMP goes last so it can be reset as one block.
     const blocks = [...p.unit.blocks].sort((a, b) => (a.kind === 'VAR_TEMP') - (b.kind === 'VAR_TEMP'));
     let tempStart = null;
-    for (const block of blocks) {
+    const locals = new Map();
+    withConstants(locals, () => { for (const block of blocks) {
       if (block.kind === 'VAR_EXTERNAL') { checkExternal(block); continue; }
       if (block.kind === 'VAR_GLOBAL') { diags.error('E-SCOPE', 'VAR_GLOBAL belongs outside every block', block); continue; }
       if (block.kind === 'VAR_TEMP' && tempStart === null) { size = alignUp(size, 8); tempStart = size; }
@@ -163,7 +172,7 @@ export function check(units, libUnits, diags, sourceLength) {
         type.byName.set(sym.upper, sym);
         type.fields.push(sym);
       }
-    }
+    } });
     type.size = alignUp(Math.max(size, 1), Math.max(type.align, tempStart === null ? 1 : 8));
     if (tempStart !== null) type.temps = { offset: tempStart, size: type.size - tempStart };
     else type.temps = null;
@@ -180,6 +189,9 @@ export function check(units, libUnits, diags, sourceLength) {
   function declare(block, owner, root, place) {
     const out = [];
     const section = SECTIONS[block.kind];
+    if (block.constant && (section === 'input' || section === 'output' || section === 'inout')) {
+      diags.error('E-SCOPE', `${block.kind} cannot be CONSTANT`, block, 'declare constants in VAR CONSTANT');
+    }
     for (const d of block.decls) {
       const type = resolveType(d.type, undefined);
       if (type === ERR) {
@@ -193,6 +205,7 @@ export function check(units, libUnits, diags, sourceLength) {
         if (section === 'inout') diags.error('E-INOUT', 'VAR_IN_OUT cannot have a starting value', d.init);
         else init = evalInit(d.init, type);
       }
+      if (section !== 'inout') init = overlay(startOf(d.type), init);
       for (const n of d.names) {
         const sym = { name: n.name, upper: up(n.name), type, section, root, offset: 0, node: n, init, used: false, constant: block.constant, byRef: section === 'inout' };
         if (enumValues.has(sym.upper) && enumValues.get(sym.upper).length) { /* a variable may shadow an enum value */ }
@@ -207,6 +220,7 @@ export function check(units, libUnits, diags, sourceLength) {
           }
         } else if (sym.byRef) sym.offset = place(4, 4);
         else sym.offset = place(type.size, type.align);
+        if (owner) constantScope.symbols.set(sym.upper, sym);
         out.push(sym);
       }
     }
@@ -286,11 +300,23 @@ export function check(units, libUnits, diags, sourceLength) {
 
   // ---------------------------------------------------------------- expressions
 
+  // Array bounds and starting values are worked out at compile time. `symbols`
+  // holds the variables of the block being declared, so its constants count.
   const constantScope = { symbols: new Map(), pou: null, constantsOnly: true };
 
-  function lookup(name, scope) {
-    return scope.symbols.get(up(name)) ?? globals.get(up(name)) ?? null;
+  function withConstants(locals, work) {
+    const outer = constantScope.symbols;
+    constantScope.symbols = locals;
+    try { return work(); } finally { constantScope.symbols = outer; }
   }
+
+  function lookup(name, scope) {
+    return scope.symbols.get(up(name)) ?? (scope.pou?.lib ? null : globals.get(up(name)) ?? null);
+  }
+
+  // Only a function block instance (or an array of them) can be called, so any
+  // other variable leaves a standard function of the same name usable.
+  const mayBeCalled = (sym) => sym?.type.k === 'fb' || sym?.type.k === 'array';
 
   function allNames(scope) {
     return [...scope.symbols.values(), ...globals.values()].map((s) => s.name);
@@ -314,7 +340,10 @@ export function check(units, libUnits, diags, sourceLength) {
     }
     if (node.lit === 'bool') return { op: 'const', type: T.BOOL, value: node.value ? 1n : 0n };
     if (node.lit === 'time') return { op: 'const', type: T.TIME, value: node.value };
-    if (node.lit === 'real') return { op: 'const', type: ANY_REAL_LIT, value: node.value };
+    if (node.lit === 'real') {
+      if (!Number.isFinite(node.value)) { diags.error('E-RANGE', 'this number is too large to be held', node); return bad(); }
+      return { op: 'const', type: ANY_REAL_LIT, value: node.value };
+    }
     return { op: 'const', type: ANY_INT_LIT, value: node.value };
   }
 
@@ -330,8 +359,9 @@ export function check(units, libUnits, diags, sourceLength) {
             return { op: 'const', type: target, value: ir.value };
           }
         } else if (target.cat === 'real') {
-          const v = Number(ir.value);
-          return { op: 'const', type: target, value: target.bits === 32 ? Math.fround(v) : v };
+          const v = target.bits === 32 ? Math.fround(Number(ir.value)) : Number(ir.value);
+          if (!Number.isFinite(v)) { diags.error('E-RANGE', `${ir.value} does not fit in ${target.name}`, node, 'LREAL holds larger numbers'); return bad(); }
+          return { op: 'const', type: target, value: v };
         }
       }
       const hint = target.k === 'elem' && target.cat === 'bool' ? 'write TRUE or FALSE'
@@ -427,7 +457,9 @@ export function check(units, libUnits, diags, sourceLength) {
     diags.error('E-UNDECLARED', `'${node.name}' is not declared`, node, guess ? `did you mean '${guess}'?` : 'declare it in a VAR block');
   }
 
-  const load = (place) => (place.type === ERR ? bad() : { op: 'load', type: place.type, place });
+  const load = (place) => (place.type === ERR ? bad()
+    : place.constant !== undefined ? { op: 'const', type: place.type, value: place.constant }
+    : { op: 'load', type: place.type, place });
 
   function placeOf(sym) {
     const base = sym.byRef ? { kind: 'ref', root: sym.root, at: sym.offset } : { kind: sym.root };
@@ -489,6 +521,8 @@ export function check(units, libUnits, diags, sourceLength) {
         const t = obj.type;
         if (t.k !== 'elem' || (t.cat !== 'int' && t.cat !== 'bit') || obj.bit !== null) { diags.error('E-TYPE', `only whole numbers and bit strings have bits, not ${typeName(t)}`, node); return null; }
         if (node.bit >= t.bits) { diags.error('E-BOUNDS', `${t.name} has bits 0..${t.bits - 1}`, node); return null; }
+        // A scalar constant has no address, so its bit is known here and now.
+        if (obj.base.kind === 'none') return { ...obj, type: T.BOOL, constant: (obj.sym.value >> BigInt(node.bit)) & 1n, name: `${obj.name}.${node.bit}`, sym: undefined };
         return { ...obj, type: T.BOOL, bit: node.bit, bitOf: t, name: `${obj.name}.${node.bit}`, sym: undefined };
       }
       case 'index': {
@@ -679,14 +713,14 @@ export function check(units, libUnits, diags, sourceLength) {
   function callExpr(node, hint, scope) {
     if (node.callee.kind === 'name') {
       const key = up(node.callee.name);
-      const pou = pous.get(key);
+      const pou = scope.pou?.lib ? null : pous.get(key);
       if (pou?.kind === 'function') return functionCall(node, pou, scope);
       const sym = lookup(node.callee.name, scope);
-      if (!sym || (scope.pou?.kind === 'function' && key === up(scope.pou.name))) {
+      if (!mayBeCalled(sym)) {
         const builtin = builtinCall(node, key, hint, scope);
         if (builtin) return builtin;
       }
-      if (sym?.type.k === 'fb' || sym?.type.k === 'array') {
+      if (mayBeCalled(sym)) {
         diags.error('E-TYPE', 'a function block call is a statement and returns nothing', node, `call it on its own line, then read ${node.callee.name}.Q or another output`);
         return bad();
       }
@@ -799,12 +833,17 @@ export function check(units, libUnits, diags, sourceLength) {
     return ir.place;
   }
 
-  function builtinCall(node, key, hint, scope) {
-    let spec = BUILTINS[key];
+  function builtinSpec(key) {
+    let spec = Object.hasOwn(BUILTINS, key) ? BUILTINS[key] : undefined;
     const conversion = /^([A-Z]+)_TO_([A-Z]+)$/.exec(key);
     const truncTo = /^TRUNC_([A-Z]+)$/.exec(key);
     if (conversion && T[conversion[1]] && T[conversion[2]]) spec = { params: ['IN'], from: T[conversion[1]], to: T[conversion[2]] };
     else if (truncTo && T[truncTo[1]]?.cat === 'int') spec = { params: ['IN'], truncTo: T[truncTo[1]] };
+    return spec;
+  }
+
+  function builtinCall(node, key, hint, scope) {
+    const spec = builtinSpec(key);
     if (!spec) return null;
 
     const given = matchArgs(node, spec.params, key, spec.rest);
@@ -815,9 +854,8 @@ export function check(units, libUnits, diags, sourceLength) {
       return bad();
     }
     if (node.args.length > spec.params.length && !spec.rest) return bad();
-    const nodes = spec.rest
-      ? [...spec.params.map((p) => given.get(p)), ...[...given].filter(([k]) => !spec.params.includes(k)).map(([, a]) => a)].map((a) => a.value)
-      : spec.params.map((p) => given.get(p).value);
+    const nodes = spec.rest ? inOrder(node, key, spec, given) : spec.params.map((p) => given.get(p).value);
+    if (!nodes) return bad();
 
     if (spec.from) {
       const arg = value(nodes[0], spec.from, scope, `use ${key}`);
@@ -873,10 +911,35 @@ export function check(units, libUnits, diags, sourceLength) {
       const real = irs.some((x) => x.type.cat === 'real');
       type = hint?.k === 'elem' && (real ? hint.cat === 'real' : hint.cat === 'int' || hint.cat === 'real') ? hint : real ? T.REAL : T.DINT;
     }
+    if ((key === 'SEL' || key === 'MUX') && type.k !== 'elem' && type.k !== 'enum') {
+      diags.error('E-TYPE', `${key} cannot choose between structures or arrays`, node, 'use IF and assign each one');
+      return bad();
+    }
     const args = irs.map((x, i) => coerce(x, type, list[i], `use ${key}`));
     if (args.some(isBad)) return bad();
     if (key !== 'SEL' && key !== 'MUX' && !(type.k === 'elem' && type.cat !== 'bool')) { diags.error('E-TYPE', `${key} cannot compare ${typeName(type)}`, node); return bad(); }
     return { op: 'builtin', type, name: key, args: selector ? [selector, ...args] : args };
+  }
+
+  // The arguments of MIN, MAX or MUX in the order of their inputs, however they
+  // were written. MUX numbers its inputs from 0 after K; the others from 1.
+  function inOrder(node, key, spec, given) {
+    const mux = key === 'MUX';
+    const slots = new Map();
+    for (const [name, arg] of given) {
+      let at = spec.params.indexOf(name);
+      if (name.startsWith('#')) at = Number(name.slice(1));
+      else if (at < 0) at = Number(name.slice(2)) + (mux ? 1 : -1);
+      if (at < 0 || slots.has(at)) { diags.error('E-ARGS', `'${arg.name ?? name}' of ${key} is given twice`, arg); return null; }
+      slots.set(at, arg.value);
+    }
+    for (let at = 0; at < slots.size; at++) {
+      if (slots.has(at)) continue;
+      const missing = mux && at === 0 ? 'K' : `IN${mux ? at - 1 : at + 1}`;
+      diags.error('E-ARGS', `${key} is missing ${missing}; its inputs are numbered without gaps`, node);
+      return null;
+    }
+    return Array.from({ length: slots.size }, (_, at) => slots.get(at));
   }
 
   function fbCall(node, scope) {
@@ -967,13 +1030,16 @@ export function check(units, libUnits, diags, sourceLength) {
         const callee = s.call.callee;
         if (callee.kind === 'name') {
           const sym = lookup(callee.name, scope);
-          if (!sym || (scope.pou.kind === 'function' && up(callee.name) === up(scope.pou.name))) {
-            const pou = pous.get(up(callee.name));
-            if (pou?.kind === 'function') { const ir = functionCall(s.call, pou, scope); return isBad(ir) ? null : { op: 'eval', stmt, expr: ir }; }
-            const builtin = builtinCall(s.call, up(callee.name), null, scope);
-            if (builtin) return isBad(builtin) ? null : { op: 'eval', stmt, expr: builtin };
-            unknownCall(s.call, scope);
-            return null;
+          const key = up(callee.name);
+          const own = scope.pou.kind === 'function' && key === up(scope.pou.name);
+          if (!mayBeCalled(sym)) {
+            const pou = scope.pou.lib ? null : pous.get(key);
+            if (pou?.kind === 'function' && (!sym || own)) { const ir = functionCall(s.call, pou, scope); return isBad(ir) ? null : { op: 'eval', stmt, expr: ir }; }
+            if (builtinSpec(key)) {
+              diags.error('E-EFFECT', `${key} only works out a value, so on a line of its own it has no effect`, s.call, `assign the result, for example x := ${key}(...)`);
+              return null;
+            }
+            if (!sym || own) { unknownCall(s.call, scope); return null; }
           }
         }
         const call = fbCall(s.call, scope);
@@ -981,7 +1047,7 @@ export function check(units, libUnits, diags, sourceLength) {
       }
       case 'if': {
         const stmt = newStatement(s, scope);
-        const branches = s.branches.map((b) => ({ cond: condition(b.cond, scope), body: block(b.body, scope) }));
+        const branches = s.branches.map((b, i) => ({ stmt: i ? newStatement(b.cond, scope) : stmt, cond: condition(b.cond, scope), body: block(b.body, scope) }));
         return { op: 'if', stmt, branches, else: s.else ? block(s.else, scope) : null };
       }
       case 'case': return caseStatement(s, scope);
@@ -1098,7 +1164,7 @@ export function check(units, libUnits, diags, sourceLength) {
     info.ret = { name: pou.name, upper: up(pou.name), type: retType.k === 'elem' || retType.k === 'enum' ? retType : ERR, section: 'return', root: 'abs', offset: 0, node: unit.id, used: true };
     info.ret.offset = place(info.ret.type === ERR ? 4 : info.ret.type.size, info.ret.type === ERR ? 4 : info.ret.type.align);
     info.symbols.set(info.ret.upper, info.ret);
-    for (const block of unit.blocks) {
+    withConstants(new Map(), () => { for (const block of unit.blocks) {
       if (block.kind === 'VAR_EXTERNAL') { checkExternal(block); continue; }
       if (block.kind === 'VAR_GLOBAL') { diags.error('E-SCOPE', 'VAR_GLOBAL belongs outside every block', block); continue; }
       for (const sym of declare(block, pou, 'abs', place)) {
@@ -1106,7 +1172,7 @@ export function check(units, libUnits, diags, sourceLength) {
         info.symbols.set(sym.upper, sym);
         if (['input', 'output', 'inout'].includes(sym.section)) info.params.push(sym);
       }
-    }
+    } });
     // Now the frame has a size, move it to its real address.
     info.size = alignUp(size, 8);
     info.address = alloc(info.size, 8);
@@ -1116,7 +1182,7 @@ export function check(units, libUnits, diags, sourceLength) {
       if (sym.section === 'return' || sym.constant || sym.byRef || sym.located || sym.type === ERR) continue;
       images.push({ address: sym.offset - info.address + info.template, type: sym.type, init: sym.init });
     }
-    images.push({ address: info.template + (info.ret.offset - info.address), type: info.ret.type === ERR ? T.DINT : info.ret.type, init: undefined });
+    images.push({ address: info.template + (info.ret.offset - info.address), type: info.ret.type === ERR ? T.DINT : info.ret.type, init: startOf(unit.returnType) });
     return info;
   }
 
@@ -1148,7 +1214,7 @@ export function check(units, libUnits, diags, sourceLength) {
     const temps = [];
     let tempStart = null, tempEnd = null;
     const blocks = [...p.unit.blocks].sort((a, b) => (a.kind === 'VAR_TEMP') - (b.kind === 'VAR_TEMP'));
-    for (const b of blocks) {
+    withConstants(new Map(), () => { for (const b of blocks) {
       if (b.kind === 'VAR_EXTERNAL') { checkExternal(b); continue; }
       if (b.kind !== 'VAR' && b.kind !== 'VAR_TEMP') {
         diags.error('E-SCOPE', `a PROGRAM cannot have ${b.kind}`, b, 'use AT addresses for inputs and outputs, or VAR_GLOBAL');
@@ -1162,7 +1228,7 @@ export function check(units, libUnits, diags, sourceLength) {
         if (!sym.located || sym.init !== undefined) images.push({ address: sym.offset, type: sym.type, init: sym.init, bit: sym.located ? sym.bit : undefined });
         if (sym.section === 'temp') temps.push(sym);
       }
-    }
+    } });
     if (tempStart !== null) tempEnd = alloc(0, 8);
     programs.push({ name: p.name, lib: false, symbols, unit: p.unit, temps: tempStart === null ? null : { address: tempStart, size: tempEnd - tempStart, symbols: temps } });
   }
