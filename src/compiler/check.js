@@ -579,8 +579,8 @@ export function check(units, libUnits, diags, sourceLength) {
 
     if (operator === 'pow') {
       if (!isNumeric(a) || !isNumeric(b)) return mismatch();
-      let base = a.k === 'lit' ? coerce(l, a.cat === 'real' ? (hint?.cat === 'real' ? hint : T.REAL) : ANY_INT_LIT, node.l) : l;
-      if (!(base.type.cat === 'real')) { diags.error('E-TYPE', `'**' needs a REAL or LREAL base, not ${typeName(base.type)}`, node.l, 'write 2.0 ** n, or convert with INT_TO_REAL(...)'); return bad(); }
+      if (a.cat !== 'real') { diags.error('E-TYPE', `'**' needs a REAL or LREAL base, not ${a.k === 'lit' ? 'a whole number' : typeName(a)}`, node.l, 'write 2.0 ** n, or convert with INT_TO_REAL(...)'); return bad(); }
+      const base = a.k === 'lit' ? coerce(l, hint?.cat === 'real' ? hint : T.REAL, node.l) : l;
       const exponent = concrete(r, node.r);
       return { op: 'binary', type: base.type, operator: 'pow', argType: base.type, l: base, r: coerce(exponent, exponent.type.cat === 'real' ? base.type : exponent.type, node.r) };
     }

@@ -8,6 +8,7 @@ WHILE END_WHILE REPEAT UNTIL END_REPEAT EXIT CONTINUE RETURN AND OR XOR NOT MOD 
 CONFIGURATION END_CONFIGURATION AND_THEN OR_ELSE`.split(/\s+/));
 
 // Words that end a statement list.
+const POU_ENDS = new Set(['END_PROGRAM', 'END_FUNCTION', 'END_FUNCTION_BLOCK']);
 const CLOSERS = new Set(`END_PROGRAM END_FUNCTION END_FUNCTION_BLOCK END_IF ELSIF ELSE END_CASE END_FOR
 END_WHILE UNTIL END_REPEAT END_VAR END_TYPE END_STRUCT`.split(/\s+/));
 
@@ -198,12 +199,26 @@ export function parse(tokens, diags) {
 
   // ---- statements ----
 
+  const openBlocks = [];                    // terminator sets of the blocks we are inside
+  const endsAnOuterBlock = (w) => POU_ENDS.has(w) || openBlocks.some((set) => set.has(w));
+
   function statements(terminators) {
+    openBlocks.push(terminators);
+    try {
+      return statementList(terminators);
+    } finally {
+      openBlocks.pop();
+    }
+  }
+
+  function statementList(terminators) {
     const list = [];
     for (;;) {
       const t = peek();
       if (terminators.has(t.upper) || t.type === 'eof' || POU_STARTS.has(t.upper)) return list;
       if (CLOSERS.has(t.upper)) {
+        // An outer block's END means one in here is missing; closeBlock says which.
+        if (endsAnOuterBlock(t.upper)) return list;
         diags.error('E-EXPECT', `'${t.text}' does not match any open block here; expected ${[...terminators].map((w) => `'${w}'`).join(' or ')}`, t);
         next();
         eat(';');
@@ -220,6 +235,10 @@ export function parse(tokens, diags) {
   }
 
   function closeBlock(word) {
+    if (!is(word) && CLOSERS.has(peek().upper)) {
+      diags.error('E-EXPECT', `missing '${word}' before ${shown(peek())}`, peek());
+      return;
+    }
     expect(word, 'to close the block');
     eat(';');
   }
@@ -236,8 +255,10 @@ export function parse(tokens, diags) {
   }
 
   function caseBody() {
+    const ends = new Set(['END_CASE', 'ELSE']);
+    openBlocks.push(ends);
     const list = [];
-    while (!['END_CASE', 'ELSE'].includes(peek().upper) && peek().type !== 'eof' && !POU_STARTS.has(peek().upper) && !atCaseLabel()) {
+    while (!ends.has(peek().upper) && !(CLOSERS.has(peek().upper) && endsAnOuterBlock(peek().upper)) && peek().type !== 'eof' && !POU_STARTS.has(peek().upper) && !atCaseLabel()) {
       try {
         const s = statement();
         if (s) list.push(s);
@@ -246,6 +267,7 @@ export function parse(tokens, diags) {
         skipPast(new Set(['END_CASE', 'ELSE', ...POU_STARTS]));
       }
     }
+    openBlocks.pop();
     return list;
   }
 
@@ -273,7 +295,7 @@ export function parse(tokens, diags) {
         expect('OF', 'after the CASE value');
         const clauses = [];
         let otherwise = null;
-        while (!is('END_CASE') && !is('ELSE') && peek().type !== 'eof') {
+        while (!is('END_CASE') && !is('ELSE') && peek().type !== 'eof' && !(CLOSERS.has(peek().upper) && endsAnOuterBlock(peek().upper))) {
           if (!atCaseLabel()) fail('E-EXPECT', `expected a CASE label or END_CASE, found ${shown(peek())}`, peek());
           const labels = [];
           do {
@@ -476,7 +498,10 @@ export function parse(tokens, diags) {
       while (peek().type !== 'eof' && !is(end) && !POU_STARTS.has(peek().upper)) next();
     }
     unit.body = statements(new Set([end]));
-    if (!eat(end)) diags.error('E-EXPECT', `expected '${end}', found ${shown(peek())}`, peek());
+    if (!eat(end)) {
+      diags.error('E-EXPECT', `expected '${end}', found ${shown(peek())}`, peek());
+      if (POU_ENDS.has(peek().upper)) next();
+    }
     unit.endSpan = { start: prev().start, end: prev().end };
     eat(';');
     return unit.id ? unit : null;

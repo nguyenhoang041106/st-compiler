@@ -113,3 +113,20 @@ ok := t.Q AND w.3;
 END_PROGRAM`;
   assert.deepEqual(analyse(src).diagnostics, []);
 });
+
+// One mistake should give one message.
+const errorsOf = (src) => analyse(src).diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.line}:${d.col} ${d.message}`);
+
+const once = [
+  ['a whole-number base for **', prog('x : INT;', 'x := 2 ** 3;'), ["5:6 '**' needs a REAL or LREAL base, not a whole number"]],
+  ['an INT base for **', prog('x : INT;', 'x := x ** 2;'), ["5:6 '**' needs a REAL or LREAL base, not INT"]],
+  ['a forgotten END_IF', prog('x : INT;', 'IF x = 0 THEN x := 1;'), ["6:1 missing 'END_IF' before 'END_PROGRAM'"]],
+  ['two forgotten END_IFs', prog('x : INT;', 'IF x = 0 THEN IF x = 1 THEN x := 1;'), ["6:1 missing 'END_IF' before 'END_PROGRAM'"]],
+  ['a forgotten END_WHILE inside an IF', prog('x : INT;', 'IF x = 0 THEN WHILE x < 3 DO x := x + 1; END_IF;'), ["5:42 missing 'END_WHILE' before 'END_IF'"]],
+  ['a forgotten END_FOR', prog('x : INT;', 'FOR x := 1 TO 3 DO x := x;'), ["6:1 missing 'END_FOR' before 'END_PROGRAM'"]],
+  ['a forgotten END_CASE', prog('x : INT;', 'CASE x OF 1: x := 2;'), ["6:1 missing 'END_CASE' before 'END_PROGRAM'"]],
+  ['the wrong kind of END', 'PROGRAM p\nEND_FUNCTION\n', ["2:1 expected 'END_PROGRAM', found 'END_FUNCTION'"]],
+];
+for (const [name, source, expected] of once) {
+  test(`one message for ${name}`, () => assert.deepEqual(errorsOf(source), expected));
+}
