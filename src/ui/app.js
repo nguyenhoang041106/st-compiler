@@ -30,6 +30,7 @@ let breakpoints = new Set();
 let lastText = '';           // to see which lines an edit moved
 let view = null;             // the drawing's update function
 let checkTimer = 0;
+let hasErrors = false;       // in the text as it now stands
 let loading = 0;
 
 const dirty = () => editor.value !== loaded;
@@ -108,9 +109,11 @@ function edited(source) {
 
 function check() {
   showProblems(analyse(editor.value).diagnostics);
+  refresh(true);
 }
 
 function showProblems(list) {
+  hasErrors = list.some((d) => d.severity !== 'warning');
   editor.setMarks(list);
   $('problems').replaceChildren(...list.map((d) => h('li', {}, h('button', {
     type: 'button',
@@ -125,7 +128,11 @@ function showProblems(list) {
 
 function toggleBreakpoint(line) {
   if (!breakpoints.delete(line)) breakpoints.add(line);
-  if (session.plc && !dirty()) breakpoints = new Set(session.setBreakpoints([...breakpoints]));
+  if (session.plc) {
+    // A program built before the last edit counts lines as they were then.
+    if (dirty()) session.setBreakpoints(shiftBreakpoints(editor.value, loaded, [...breakpoints]));
+    else breakpoints = new Set(session.setBreakpoints([...breakpoints]));
+  }
   editor.setBreakpoints(breakpoints);
 }
 
@@ -187,7 +194,7 @@ function buildMachine() {
 function describeState() {
   const { state, plc, where } = session;
   const clock = plc ? `${plc.scans} scans, ${(plc.time / 1000).toFixed(2)} s` : '';
-  const changed = plc && dirty() ? ' The code has changed since it was built.' : '';
+  const changed = !plc || !dirty() ? '' : hasErrors ? ' The code has errors; this is still the last program that built.' : ' The code has changed since it was built.';
   if (!plc) return 'Fix the errors to run.';
   if (state === 'fault') return `Stopped by a fault: ${session.fault.message}. Press Reset.`;
   if (state === 'paused') {
@@ -261,7 +268,7 @@ function showTab(id) {
     tab.setAttribute('aria-selected', on);
     $(tab.getAttribute('aria-controls')).hidden = !on;
   }
-  if (id === 'tab-wat' && session.compiled) $('wat').querySelector('pre').textContent = session.compiled.wat();
+  if (id === 'tab-wat' && session.plc) $('wat').querySelector('pre').textContent = session.compiled.wat();
   refresh(true);
 }
 
@@ -277,6 +284,7 @@ $('over').addEventListener('click', () => step('stepOver'));
 $('out').addEventListener('click', () => step('stepOut'));
 $('reset').addEventListener('click', reset);
 $('restore').addEventListener('click', () => {
+  if (editor.value !== original && !confirm('Replace your program with the example? Your changes will be lost.')) return;
   store.remove(`source:${example.id}`);
   choose(example.id);
 });
@@ -287,7 +295,7 @@ function saveFile(name, content, type) {
 }
 
 $('download').addEventListener('click', () => {
-  if (session.compiled) saveFile(`${example.id}.wasm`, session.compiled.wasm, 'application/wasm');
+  if (session.plc) saveFile(`${example.id}.wasm`, session.compiled.wasm, 'application/wasm');
 });
 $('save').addEventListener('click', () => saveFile(`${example.id}.st`, editor.value, 'text/plain'));
 $('open').addEventListener('click', () => $('open-file').click());

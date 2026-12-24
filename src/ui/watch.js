@@ -72,11 +72,22 @@ export function createWatch(root, session, changed) {
 
   const scalar = (type) => type.k === 'elem' || type.k === 'enum';
 
+  // A node of the table. A VAR_IN_OUT holds the address of another variable,
+  // which is zero until the first call, so where it points is looked up at the
+  // moment of use.
+  function place(name, type, bit, at, byRef = false, parent = null) {
+    const pointer = () => session.plc.view.getUint32(at(), true);
+    return {
+      name, type, bit,
+      get address() { return byRef ? pointer() : at(); },
+      get unknown() { return (parent?.unknown ?? false) || (byRef && pointer() === 0); },
+    };
+  }
+
   // The variables to list: the block execution is paused in, then programs, then globals.
   function sections() {
     const meta = session.compiled.meta;
-    const view = session.plc.view;
-    const variable = (v) => ({ name: v.name, type: v.type, bit: v.bit, address: v.byRef ? view.getUint32(v.address, true) : v.address });
+    const variable = (v) => place(v.name, v.type, v.bit, () => v.address, v.byRef);
     const out = [];
     const frame = session.where?.stack.at(-1);
     if (frame) {
@@ -94,9 +105,9 @@ export function createWatch(root, session, changed) {
   }
 
   function children(node) {
-    const { type, address } = node;
+    const { type } = node;
     if (type.k === 'struct' || type.k === 'fb') {
-      return type.fields.map((f) => ({ name: f.name, type: f.type, bit: null, address: f.byRef ? session.plc.view.getUint32(address + f.offset, true) : address + f.offset }));
+      return type.fields.map((f) => place(f.name, f.type, null, () => node.address + f.offset, f.byRef, node));
     }
     // An array lists its elements flat, labelled with all their indexes.
     const total = type.dims.reduce((n, d) => n * (d.hi - d.lo + 1), 1);
@@ -108,7 +119,7 @@ export function createWatch(root, session, changed) {
         rest = Math.floor(rest / len);
         return at;
       }).reverse();
-      return { name: `[${index.join(', ')}]`, type: type.elem, bit: null, address: address + i * elementSize(type) };
+      return place(`[${index.join(', ')}]`, type.elem, null, () => node.address + i * elementSize(type), false, node);
     });
   }
 
@@ -127,8 +138,9 @@ export function createWatch(root, session, changed) {
     if (folder) {
       label.addEventListener('click', () => { if (!open.delete(key)) open.add(key); shape = ''; changed(); });
     } else {
-      value.addEventListener('click', () => edit(entry));
+      value.addEventListener('click', () => { if (!node.unknown) edit(entry); });
       force.addEventListener('click', () => {
+        if (node.unknown) return;
         if (session.plc.forced(node) !== undefined) session.unforce(node);
         else session.force(node, readValue(session.plc.view, node.address, node.type, node.bit));
         changed();
@@ -148,7 +160,8 @@ export function createWatch(root, session, changed) {
     let done = false;
     const finish = (save) => {
       if (done) return;
-      if (save) {
+      // Writing back an untouched REAL would round it to the digits shown.
+      if (save && input.value !== shown) {
         try { apply(parseValue(input.value, node.type)); } catch (e) { input.setCustomValidity(e.message); input.reportValidity(); return; }
       }
       done = true;
@@ -156,6 +169,7 @@ export function createWatch(root, session, changed) {
       input.replaceWith(entry.value);
       changed();
     };
+    const shown = input.value;
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); else input.setCustomValidity('');
@@ -187,9 +201,9 @@ export function createWatch(root, session, changed) {
     for (const entry of rows) {
       if (entry.folder || entry.editing) continue;
       const { node } = entry;
-      const now = formatValue(readValue(session.plc.view, node.address, node.type, node.bit), node.type);
-      text(entry.value, now);
-      const forced = session.plc.forced(node) !== undefined;
+      const unknown = node.unknown;
+      text(entry.value, unknown ? 'not called yet' : formatValue(readValue(session.plc.view, node.address, node.type, node.bit), node.type));
+      const forced = !unknown && session.plc.forced(node) !== undefined;
       attr(entry.element, 'data-forced', forced);
       text(entry.force, forced ? 'Release' : 'Force');
     }

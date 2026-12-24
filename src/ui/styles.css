@@ -37,7 +37,7 @@ button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--blue); border-color: var(--blue); color: #fff; min-width: 108px; }
 .quiet { background: none; border-color: transparent; color: var(--blue); min-height: 26px; padding: 0 4px; }
 
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; background: var(--panel); border-bottom: 2px solid var(--ink); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; background: var(--panel); border-bottom: 2px solid var(--ink); position: sticky; top: 0; z-index: 20; }
 .bar h1 { font-size: 20px; letter-spacing: .01em; }
 .controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .speed { margin-left: 8px; }
@@ -53,7 +53,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); g
 .right { display: grid; gap: 10px; min-width: 0; }
 
 /* ---------------------------------------------------------------- editor */
-.code-panel { position: sticky; top: 10px; height: calc(100vh - var(--bar, 84px) - 20px); height: calc(100dvh - var(--bar, 84px) - 20px); min-height: 360px; display: flex; flex-direction: column; }
+.code-panel { position: sticky; top: calc(var(--bar, 84px) + 10px); height: calc(100vh - var(--bar, 84px) - 20px); height: calc(100dvh - var(--bar, 84px) - 20px); min-height: 360px; display: flex; flex-direction: column; }
 .editor { flex: 1 1 0; min-height: 0; display: flex; background: var(--sheet); }
 .editor-scroll { flex: 1; min-width: 0; overflow: auto; }
 .gutter { flex: none; overflow: hidden; display: flex; flex-direction: column; padding: 8px 0 60px; background: var(--panel); border-right: 1px solid var(--rule); }
@@ -188,7 +188,7 @@ main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); g
 /* ---------------------------------------------------------------- narrow */
 @media (max-width: 960px) {
   :root { --code-size: 16px; --line: 24px; }
-  .bar { gap: 6px 10px; padding: 8px; }
+  .bar { gap: 6px 10px; padding: 8px; position: static; }
   .bar h1 { font-size: 17px; }
   .pick { margin-left: auto; }
   .pick span, .speed span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

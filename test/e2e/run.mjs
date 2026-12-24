@@ -133,6 +133,7 @@ for (const size of [desktop, phone]) {
     await shoot(page, `${where}-error`);
     await page.click('#run');
     assert.doesNotMatch(await status(page), /Running/);
+    page.once('dialog', (dialog) => dialog.accept());
     await page.click('#restore');
     await page.waitForFunction(() => !document.querySelector('#problems').children.length);
     await page.click('#run');
@@ -223,6 +224,94 @@ await check('a paused status says which scan it is in', desktop, async (page) =>
   await choose(page, 'tour');
   await page.click('#into');
   await until(page, /Paused before line \d+\. Scan 1, 0\.01 s\./);
+});
+
+await check('breakpoints changed after an edit reach the program still running', desktop, async (page) => {
+  await choose(page, 'tour');
+  const line = await lineOf(page, 'cycles := cycles + 1');
+  assert.ok(line > 0, 'the line to break on is in the tour');
+  await page.click('#run');
+  await until(page, /Running/);
+  await append(page, '(* a note *)\n');
+  await page.locator('.gutter button').nth(line - 1).click();
+  await until(page, /Paused before line/);
+  await page.locator('.gutter button').nth(line - 1).click();   // and off again
+  await page.click('#scan');
+  await until(page, /Stopped between scans/);
+});
+
+await check('a VAR_IN_OUT opened before the first run shows the variable it refers to', desktop, async (page) => {
+  await choose(page, 'tour');
+  await append(page, 'FUNCTION_BLOCK Bump VAR_IN_OUT target : INT; END_VAR target := target + 1; END_FUNCTION_BLOCK\nPROGRAM Z VAR total : INT := 41; bumper : Bump; END_VAR bumper(target := total); END_PROGRAM\n');
+  await page.waitForTimeout(400);
+  await page.click('#reset');
+  await page.locator('.name:text-is("bumper")').click();
+  await page.click('#scan');
+  await page.click('#scan');
+  assert.equal(await row(page, 'total').locator('.value').textContent(), '43');
+  assert.equal(await row(page, 'target').locator('.value').textContent(), '43');
+});
+
+await check('pressing Enter on an unchanged REAL leaves its value alone', desktop, async (page) => {
+  await choose(page, 'tour');
+  await append(page, 'PROGRAM Z VAR ratio : REAL := 0.1234567891; same : BOOL; END_VAR same := ratio = 0.1234567891; END_PROGRAM\n');
+  await page.waitForTimeout(400);
+  await page.click('#reset');
+  await row(page, 'ratio').locator('button.value').click();
+  await page.locator('.value-input').press('Enter');
+  await page.click('#scan');
+  assert.equal(await row(page, 'same').locator('.value').textContent(), 'TRUE');
+});
+
+await check('the step buttons stay in reach while the watch table is on screen', desktop, async (page) => {
+  await choose(page, 'sorter');
+  await page.click('#scan');
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(200);
+  for (const id of ['#run', '#scan', '#into']) {
+    const box = await page.locator(id).boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= desktop.height, `${id} is at ${Math.round(box.y)}px`);
+  }
+  const code = await page.locator('.code-panel').boundingBox();
+  const bar = await page.locator('.bar').boundingBox();
+  assert.ok(code.y >= bar.y + bar.height - 1, 'the editor is hidden behind the toolbar');
+});
+
+await check('Restore example asks before it throws a program away', desktop, async (page) => {
+  await choose(page, 'tour');
+  const asked = [];
+  let answer = 'dismiss';
+  page.on('dialog', (dialog) => { asked.push(dialog.message()); dialog[answer](); });
+  await page.click('#restore');                              // nothing to lose
+  await page.waitForTimeout(200);
+  assert.equal(asked.length, 0);
+  await append(page, '(* mine *)\n');
+  await page.click('#restore');
+  assert.match(await page.inputValue('textarea'), /mine/);
+  answer = 'accept';
+  await page.click('#restore');
+  await page.waitForFunction(() => !document.querySelector('textarea').value.includes('mine'));
+  assert.equal(asked.length, 2);
+});
+
+await check('the status says so when the edited code has errors', desktop, async (page) => {
+  await choose(page, 'tour');
+  await append(page, 'oops');
+  await page.locator('#problems button').waitFor();
+  await until(page, /has errors/);
+});
+
+await check('no old module is offered when a program does not build', desktop, async (page) => {
+  await choose(page, 'tank');
+  await append(page, 'oops');
+  await choose(page, 'tour');
+  await page.selectOption('#example', 'tank');
+  await page.locator('#problems button').waitFor();
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.evaluate(() => document.querySelector('#download').click());
+  await page.waitForTimeout(400);
+  assert.equal(downloads, 0);
 });
 
 await check('320px wide: all three panels fit', small, async (page) => {
