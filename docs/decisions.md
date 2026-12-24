@@ -53,6 +53,27 @@ asking first, so any of them can be changed.
     61131-3 compiler (ST to C). The same programs run through both and every
     variable is compared after every scan.
 
+15. **Counters count past their preset.** `CTU` and `CTD` follow the standard's
+    definition and stop only at the limits of `INT`. MATIEC stops at `PV` and 0.
+16. **Block parameters must be named.** Positional block calls are easy to get
+    wrong and unreadable afterwards.
+17. **`**` needs a REAL or LREAL base**, as the standard's `EXPT` does.
+18. **`CONFIGURATION` is skipped.** There is one fixed task: every program, once
+    per scan, every 10 ms.
+
+## Interface
+
+19. **A text box over a coloured copy**, not a code editor library. It keeps the
+    project free of dependencies and keeps the browser's own undo, selection
+    and phone keyboard. It gives up code completion and multiple cursors.
+20. **The page looks like a control cabinet**: grey enclosure, traffic blue,
+    inputs and outputs as terminals on a rail, so wiring an address to a
+    variable is something you can see.
+21. **On a phone, one of code, machine and watch at a time.** A breakpoint
+    switches to the code.
+22. **A forced variable is set before and after each scan.** The program may
+    overwrite it mid-scan, but the machine always sees the forced value.
+
 ## Git
 
-15. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.
+23. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.
