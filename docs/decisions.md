@@ -88,7 +88,11 @@ asking first, so any of them can be changed.
     at once**, so an index such as `a[f(1)]` cannot change them underneath.
 27. **`ELSIF` conditions are steps of their own**, so a fault in one names its
     line and a breakpoint can sit on it.
+28. **A slow program runs slower than real time; the page does not freeze.** Each
+    frame spends at most 50 ms on scans and drops the ones it still owes.
+29. **Restore example asks first** when the text differs from the example,
+    because it is the one button that destroys work.
 
 ## Git
 
-28. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.
+30. Every commit is authored and committed by Nguyễn Hoàng only, unsigned.
