@@ -28,6 +28,9 @@ MATIEC_DIR="$PWD" npm run matiec          # from this project's folder
 
 `SEEDS=1000 npm run matiec` runs a longer campaign; `FIRST` moves the range.
 
+Last run on 24 December 2026: the standard blocks and 1000 random programs,
+272,000 values in the random set, no differences.
+
 The comparison was tried on a deliberately different program to make sure it
 reports a difference.
 
@@ -54,6 +57,8 @@ text form.
 
 ## What was not checked
 
+- The fixes that came out of the independent review were checked by new tests
+  and the comparison above, not by a second review.
 - No real PLC and no vendor tool (TIA Portal, CODESYS, TwinCAT) was used.
   Where vendors differ, the choice is listed in [language.md](language.md).
 - No real phone: phone widths were emulated in desktop Chrome, so the on-screen
